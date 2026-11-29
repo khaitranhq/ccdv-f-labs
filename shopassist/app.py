@@ -2,7 +2,7 @@ import base64
 import binascii
 import json
 from datetime import date
-from typing import Literal
+from typing import Literal, Required, TypedDict
 from uuid import uuid4
 
 from anthropic import Anthropic, APIError
@@ -23,10 +23,11 @@ client = Anthropic()
 app = FastAPI()
 
 
-class Order(dict):
-    order_number: str
-    status: Literal["delivered", "shipped", "processing", "cancelled"]
-    delivery_date: date
+class Order(TypedDict):
+    order_id: Required[str]
+    item: Required[str]
+    status: Required[Literal["delivered", "shipped", "processing", "cancelled"]]
+    delivery_date: Required[date]
 
 
 MODEL = "claude-sonnet-5-5"
@@ -38,7 +39,8 @@ SYSTEM = (
 HISTORIES: dict[str, list[UserMessageParam | AssistantMessageParam]] = {}
 ORDERS: list[Order] = [
     Order(
-        order_number="ORD-12345678",
+        order_id="ORD-12345678",
+        item="jacket",
         status="delivered",
         delivery_date=date(2026, 11, 23),
     ),
