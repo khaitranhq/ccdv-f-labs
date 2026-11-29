@@ -4,14 +4,13 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from shared.shopassist_lab import browser_post, check
-
 load_dotenv()
 client = Anthropic()
 app = FastAPI()
 
 
 MODEL = "claude-sonnet-5-5"
+# TODO: test set for this system prompt
 SYSTEM = (
     "You are ShopAssist, an online store's support assistant. "
     "Returns are accepted within 30 days of delivery. "
