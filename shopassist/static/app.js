@@ -1,59 +1,74 @@
-const q = (s) => document.querySelector(s);
+function select(selector) {
+  return document.querySelector(selector);
+}
 const sessionId = sessionStorage.getItem("shopassist_session_id") || crypto.randomUUID();
 sessionStorage.setItem("shopassist_session_id", sessionId);
-const on = (id) => {
-  document.querySelectorAll(".node").forEach((n) => n.classList.remove("on"));
-  if (id) q(id).classList.add("on");
-};
-const travel = (n, label, back) => {
-  const d = q("#d" + n),
-    t = q("#t" + n);
-  d.className = "dot" + (back ? " back" : "");
-  void d.offsetWidth;
-  d.classList.add(back ? "ret" : "go");
-  t.textContent = label;
-  t.classList.add("show");
-  setTimeout(() => t.classList.remove("show"), 2200);
-};
-const add = (role, text, note) => {
-  const m = document.createElement("div");
-  m.className = "msg " + role;
-  m.textContent = text;
+function highlightNode(selector) {
+  document.querySelectorAll(".node").forEach((node) => node.classList.remove("on"));
+  if (selector) select(selector).classList.add("on");
+}
+function animateMessageTravel(linkNumber, label, isReturning) {
+  const dot = select("#d" + linkNumber);
+  const caption = select("#t" + linkNumber);
+  dot.className = "dot" + (isReturning ? " back" : "");
+  void dot.offsetWidth;
+  dot.classList.add(isReturning ? "ret" : "go");
+  caption.textContent = label;
+  caption.classList.add("show");
+  setTimeout(() => caption.classList.remove("show"), 2200);
+}
+function addMessage(role, text, note) {
+  const message = document.createElement("div");
+  message.className = "msg " + role;
+  message.textContent = text;
   if (note) {
-    const s = document.createElement("small");
-    s.textContent = note;
-    m.appendChild(s);
+    const detail = document.createElement("small");
+    detail.textContent = note;
+    message.appendChild(detail);
   }
-  q("#chat").appendChild(m);
-  q("#chat").scrollTop = 1e9;
-  return m;
-};
-q("#f").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = q("#box").value.trim();
-  if (!text) return;
-  q("#box").value = "";
-  add("user", text);
-  on("#n-browser");
-  travel(1, "POST /chat", false);
+  select("#chat").appendChild(message);
+  select("#chat").scrollTop = 1e9;
+  return message;
+}
+
+function showOutboundRequest() {
+  highlightNode("#n-browser");
+  animateMessageTravel(1, "POST /chat", false);
   setTimeout(() => {
-    on("#n-server");
-    travel(2, "POST /v1/messages", false);
-    setTimeout(() => on("#n-claude"), 900);
+    highlightNode("#n-server");
+    animateMessageTravel(2, "POST /v1/messages", false);
+    setTimeout(() => highlightNode("#n-claude"), 900);
   }, 900);
-  const r = await fetch("/chat", {
+}
+
+async function sendChatMessage(text) {
+  const response = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session_id: sessionId, text }),
   });
-  const data = await r.json();
-  travel(2, "reply", true);
+  return response.json();
+}
+
+function showReply(chatResponse) {
+  animateMessageTravel(2, "reply", true);
   setTimeout(() => {
-    on("#n-server");
-    travel(1, "JSON", true);
+    highlightNode("#n-server");
+    animateMessageTravel(1, "JSON", true);
     setTimeout(() => {
-      on("#n-browser");
-      add("assistant", data.reply, "input tokens: " + data.input_tokens);
+      highlightNode("#n-browser");
+      addMessage("assistant", chatResponse.reply, "input tokens: " + chatResponse.input_tokens);
     }, 900);
   }, 900);
+}
+
+select("#f").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const text = select("#box").value.trim();
+  if (!text) return;
+  select("#box").value = "";
+  addMessage("user", text);
+  showOutboundRequest();
+  const chatResponse = await sendChatMessage(text);
+  showReply(chatResponse);
 });
