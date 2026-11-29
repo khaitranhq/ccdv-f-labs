@@ -6,6 +6,12 @@
   .msg { max-width:88%; padding:7px 10px; border-radius:10px; background:var(--panel); border:1px solid var(--line); }
   .msg.user { align-self:flex-end; background:var(--user); }
   .msg small { display:block; color:var(--muted); font-size:11px; margin-top:3px; }
+  .msg img, .preview img { width:80px; height:80px; object-fit:cover; border-radius:6px; }
+  .attachments, .preview { display:flex; flex-wrap:wrap; gap:6px; }
+  .attachments { margin-top:6px; }
+  .preview:empty { display:none; }
+  #images { display:none; }
+  .attach { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px; cursor:pointer; white-space:nowrap; }
   form { display:flex; gap:6px; }
   input { flex:1; background:var(--panel); border:1px solid var(--line); color:var(--ink); border-radius:8px; padding:8px 10px; font:inherit; outline:none; }
   input:focus { border-color:var(--accent); }

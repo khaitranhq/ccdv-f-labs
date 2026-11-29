@@ -5,7 +5,8 @@
 <div class="wrap">
   <h1>ShopAssist · customer chat</h1>
   <div class="chat" id="chat"></div>
-  <form id="f"><input id="box" placeholder="Type a message…" autocomplete="off"><button>Send</button></form>
+  <div id="preview" class="preview" aria-live="polite"></div>
+  <form id="f"><label class="attach" for="images">Add images</label><input id="images" type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple><input id="box" placeholder="Type a message…" autocomplete="off"><button>Send</button></form>
   <div class="trace">
     <div class="node" id="n-browser"><b>Browser</b><small>this page</small></div>
     <div class="link"><div class="dot" id="d1"></div><div class="lab" id="t1"></div></div>

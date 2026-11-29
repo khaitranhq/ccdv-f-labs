@@ -50,7 +50,7 @@ function showOutboundRequest() {
   }, 900);
 }
 
-async function sendChatMessage(text) {
+async function sendChatMessage(text, images) {
   const sessionIdKey = "shopassist_session_id";
   let sessionId = sessionStorage.getItem(sessionIdKey);
   if (!sessionId) {
@@ -61,9 +61,45 @@ async function sendChatMessage(text) {
   const response = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, text }),
+    body: JSON.stringify({ session_id: sessionId, text, images }),
   });
+  if (!response.ok) throw new Error((await response.text()) || "Failed to send message");
   return response.json();
+}
+
+const imageInput = select("#images");
+const allowedTypes = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+function renderImages(container, sources) {
+  container.replaceChildren();
+  for (const source of sources) {
+    const img = document.createElement("img");
+    img.src = source;
+    img.alt = "Attached image";
+    container.appendChild(img);
+  }
+}
+
+let previewUrls = [];
+function clearPreview() {
+  select("#preview").replaceChildren();
+  previewUrls.forEach((url) => URL.revokeObjectURL(url));
+  previewUrls = [];
+}
+
+imageInput.addEventListener("change", () => {
+  clearPreview();
+  previewUrls = Array.from(imageInput.files, (file) => URL.createObjectURL(file));
+  renderImages(select("#preview"), previewUrls);
+});
+
+function readImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Could not read image"));
+    reader.readAsDataURL(file);
+  });
 }
 
 function showReply(chatResponse) {
@@ -81,10 +117,33 @@ function showReply(chatResponse) {
 select("#f").addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = select("#box").value.trim();
-  if (!text) return;
-  select("#box").value = "";
-  addMessage("user", text);
-  showOutboundRequest();
-  const chatResponse = await sendChatMessage(text);
-  showReply(chatResponse);
+  const files = Array.from(imageInput.files);
+  if (!text && !files.length) return;
+  const button = select("#f button");
+  button.disabled = true;
+  try {
+    if (files.some((file) => !allowedTypes.includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      throw new Error("Use JPEG, PNG, GIF or WebP images no larger than 5 MB each.");
+    }
+    const sources = await Promise.all(files.map(readImage));
+    const images = sources.map((source, index) => ({
+      media_type: files[index].type,
+      data: source.split(",", 2)[1],
+    }));
+    showOutboundRequest();
+    const chatResponse = await sendChatMessage(text, images);
+    select("#box").value = "";
+    imageInput.value = "";
+    clearPreview();
+    const message = addMessage("user", text);
+    const attachments = document.createElement("div");
+    attachments.className = "attachments";
+    renderImages(attachments, sources);
+    message.appendChild(attachments);
+    showReply(chatResponse);
+  } catch (error) {
+    addMessage("assistant", error.message);
+  } finally {
+    button.disabled = false;
+  }
 });
