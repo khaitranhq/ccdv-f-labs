@@ -50,7 +50,7 @@ function showOutboundRequest() {
   }, 900);
 }
 
-async function sendChatMessage(text, images) {
+async function sendChatMessage(text, images, onEvent) {
   const sessionIdKey = "shopassist_session_id";
   let sessionId = sessionStorage.getItem(sessionIdKey);
   if (!sessionId) {
@@ -64,7 +64,27 @@ async function sendChatMessage(text, images) {
     body: JSON.stringify({ session_id: sessionId, text, images }),
   });
   if (!response.ok) throw new Error((await response.text()) || "Failed to send message");
-  return response.json();
+  if (!response.body) throw new Error("Streaming is not supported by this browser");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let done = false;
+  while (true) {
+    const { value, done: ended } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !ended });
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    if (ended && buffer) lines.push(buffer);
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "done") done = true;
+      onEvent(event);
+    }
+    if (ended) break;
+  }
+  if (!done) throw new Error("Reply stream ended unexpectedly");
 }
 
 const imageInput = select("#images");
@@ -102,15 +122,12 @@ function readImage(file) {
   });
 }
 
-function showReply(chatResponse) {
+function showReply() {
   animateMessageTravel(2, "reply", true);
   setTimeout(() => {
     highlightNode("#n-server");
-    animateMessageTravel(1, "JSON", true);
-    setTimeout(() => {
-      highlightNode("#n-browser");
-      addMessage("assistant", chatResponse.reply, "input tokens: " + chatResponse.input_tokens);
-    }, 900);
+    animateMessageTravel(1, "stream", true);
+    setTimeout(() => highlightNode("#n-browser"), 900);
   }, 900);
 }
 
@@ -131,7 +148,6 @@ select("#f").addEventListener("submit", async (event) => {
       data: source.split(",", 2)[1],
     }));
     showOutboundRequest();
-    const chatResponse = await sendChatMessage(text, images);
     select("#box").value = "";
     imageInput.value = "";
     clearPreview();
@@ -140,7 +156,21 @@ select("#f").addEventListener("submit", async (event) => {
     attachments.className = "attachments";
     renderImages(attachments, sources);
     message.appendChild(attachments);
-    showReply(chatResponse);
+    let replyMessage;
+    await sendChatMessage(text, images, (event) => {
+      if (!replyMessage) {
+        showReply();
+        replyMessage = addMessage("assistant", "");
+      }
+      if (event.type === "text") {
+        replyMessage.textContent += event.text;
+        select("#chat").scrollTop = 1e9;
+      } else if (event.type === "done") {
+        const detail = document.createElement("small");
+        detail.textContent = "input tokens: " + event.input_tokens;
+        replyMessage.appendChild(detail);
+      }
+    });
   } catch (error) {
     addMessage("assistant", error.message);
   } finally {

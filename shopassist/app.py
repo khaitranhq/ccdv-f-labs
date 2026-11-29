@@ -1,10 +1,11 @@
 import base64
 import binascii
+import json
 from datetime import date
 from typing import Literal
 from uuid import uuid4
 
-from anthropic import Anthropic
+from anthropic import Anthropic, APIError
 from anthropic.types import (
     AssistantMessageParam,
     ImageBlockParam,
@@ -13,6 +14,7 @@ from anthropic.types import (
 )
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -103,21 +105,33 @@ def chat(body: ChatIn):
         }
     )
 
-    response = client.messages.create(
-        model=MODEL,
-        max_tokens=200,
-        output_config={"effort": "low"},
-        system=SYSTEM,
-        messages=history,
-    )
+    def generate():
+        reply = ""
+        try:
+            with client.messages.stream(
+                model=MODEL,
+                max_tokens=200,
+                output_config={"effort": "low"},
+                system=SYSTEM,
+                messages=history,
+            ) as stream:
+                for text in stream.text_stream:
+                    reply += text
+                    yield json.dumps({"type": "text", "text": text}) + "\n"
+                message = stream.get_final_message()
+            history.append({"role": "assistant", "content": reply})
+            yield (
+                json.dumps({"type": "done", "input_tokens": message.usage.input_tokens})
+                + "\n"
+            )
+        except APIError:
+            history.pop()  # Do not leave a user turn without its assistant response.
+            yield (
+                json.dumps({"type": "error", "message": "Failed to generate reply"})
+                + "\n"
+            )
 
-    for block in response.content:
-        if block.type == "text":
-            reply = block.text
-
-    history.append({"role": "assistant", "content": reply})
-
-    return {"reply": reply, "input_tokens": response.usage.input_tokens}
+    return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
 app.mount("/", StaticFiles(directory="shopassist/static", html=True))
