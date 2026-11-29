@@ -1,12 +1,20 @@
 function select(selector) {
   return document.querySelector(selector);
 }
-const sessionId = sessionStorage.getItem("shopassist_session_id") || crypto.randomUUID();
-sessionStorage.setItem("shopassist_session_id", sessionId);
+async function fetchSessionId() {
+  const response = await fetch("/chat/initialize", { method: "POST" });
+  if (!response.ok) throw new Error("Failed to initialize chat session");
+
+  const { session_id: sessionId } = await response.json();
+  if (!sessionId) throw new Error("Chat initialization returned no session_id");
+  return sessionId;
+}
+
 function highlightNode(selector) {
   document.querySelectorAll(".node").forEach((node) => node.classList.remove("on"));
   if (selector) select(selector).classList.add("on");
 }
+
 function animateMessageTravel(linkNumber, label, isReturning) {
   const dot = select("#d" + linkNumber);
   const caption = select("#t" + linkNumber);
@@ -17,6 +25,7 @@ function animateMessageTravel(linkNumber, label, isReturning) {
   caption.classList.add("show");
   setTimeout(() => caption.classList.remove("show"), 2200);
 }
+
 function addMessage(role, text, note) {
   const message = document.createElement("div");
   message.className = "msg " + role;
@@ -42,6 +51,13 @@ function showOutboundRequest() {
 }
 
 async function sendChatMessage(text) {
+  const sessionIdKey = "shopassist_session_id";
+  let sessionId = sessionStorage.getItem(sessionIdKey);
+  if (!sessionId) {
+    sessionId = await fetchSessionId();
+    sessionStorage.setItem(sessionIdKey, sessionId);
+  }
+
   const response = await fetch("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

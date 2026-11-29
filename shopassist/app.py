@@ -1,4 +1,7 @@
+from uuid import uuid4
+
 from anthropic import Anthropic
+from anthropic.types import AssistantMessageParam, UserMessageParam
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +19,7 @@ SYSTEM = (
     "Returns are accepted within 30 days of delivery. "
     "Answer in one or two sentences."
 )
-HISTORIES = {}
+HISTORIES: dict[str, list[UserMessageParam | AssistantMessageParam]] = {}
 
 
 class ChatIn(BaseModel):
@@ -27,6 +30,12 @@ class ChatIn(BaseModel):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.post("/chat/initialize")
+def initialize_chat():
+    session_id = uuid4()
+    return {"session_id": str(session_id)}
 
 
 @app.post("/chat")
