@@ -13,7 +13,6 @@ app = FastAPI()
 
 
 MODEL = "claude-sonnet-5-5"
-# TODO: test set for this system prompt
 SYSTEM = (
     "You are ShopAssist, an online store's support assistant. "
     "Returns are accepted within 30 days of delivery. "
