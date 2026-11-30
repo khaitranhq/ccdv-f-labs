@@ -13,6 +13,7 @@ from anthropic.types import (
     TextBlockParam,
     ToolParam,
     ToolResultBlockParam,
+    ToolUseBlock,
     UserMessageParam,
 )
 from dotenv import load_dotenv
@@ -35,6 +36,7 @@ class Order(TypedDict):
 
 
 MODEL = "claude-sonnet-5-5"
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 SYSTEM = (
     "You are ShopAssist, an online store's support assistant. "
     "Returns are accepted within 30 days of delivery. "
@@ -118,16 +120,14 @@ def initialize_chat():
     return {"session_id": str(session_id)}
 
 
-@app.post("/chat")
-def chat(body: ChatIn):
+def build_user_message(body: ChatIn) -> UserMessageParam:
     content_blocks: list[TextBlockParam | ImageBlockParam] = []
     for image in body.images:
-        # Image validation
         try:
-            decodedImageData = base64.b64decode(image.data, validate=True)
+            decoded_image_data = base64.b64decode(image.data, validate=True)
         except binascii.Error, ValueError:
             raise HTTPException(status_code=400, detail="Invalid image data") from None
-        if not decodedImageData or len(decodedImageData) > 5 * 1024 * 1024:
+        if not decoded_image_data or len(decoded_image_data) > MAX_IMAGE_BYTES:
             raise HTTPException(status_code=400, detail="Images must be at most 5 MB")
 
         content_blocks.append(
@@ -148,71 +148,69 @@ def chat(body: ChatIn):
         }
     )
 
+    return {"role": "user", "content": content_blocks}
+
+def execute_tool(block: ToolUseBlock) -> ToolResultBlockParam:
+    if block.name == "lookup_order":
+        order_id = block.input.get("order_id")
+        result = lookup_order_content(order_id)
+    else:
+        result = json.dumps({"error": f"Unknown tool: {block.name}"})
+
+    return {
+        "type": "tool_result",
+        "tool_use_id": block.id,
+        "content": result,
+        "is_error": block.name != "lookup_order",
+    }
+
+
+def encode_event(event: dict) -> str:
+    return json.dumps(event) + "\n"
+
+
+def generate_reply(history: list[UserMessageParam | AssistantMessageParam]):
+    history_start = len(history) - 1
+    input_tokens = 0
+    try:
+        while True:
+            tool_results: list[ToolResultBlockParam] = []
+            with client.messages.stream(
+                model=MODEL,
+                max_tokens=200,
+                output_config={"effort": "low"},
+                system=SYSTEM,
+                tools=TOOLS,
+                messages=history,
+            ) as stream:
+                for event in stream:
+                    if (
+                        event.type == "content_block_delta"
+                        and event.delta.type == "text_delta"
+                    ):
+                        yield encode_event({"type": "text", "text": event.delta.text})
+                    elif event.type == "content_block_stop":
+                        block = event.content_block
+                        if block.type == "tool_use":
+                            tool_results.append(execute_tool(block))
+                message = stream.get_final_message()
+            input_tokens += message.usage.input_tokens
+            history.append({"role": "assistant", "content": message.content})
+            if not tool_results:
+                break
+            history.append({"role": "user", "content": tool_results})
+        yield encode_event({"type": "done", "input_tokens": input_tokens})
+    except APIError:
+        del history[history_start:]  # Roll back the entire failed turn.
+        yield encode_event({"type": "error", "message": "Failed to generate reply"})
+
+
+@app.post("/chat")
+def chat(body: ChatIn):
+    message = build_user_message(body)
     history = HISTORIES.setdefault(body.session_id, [])
-    history.append(
-        {
-            "role": "user",
-            "content": content_blocks,
-        }
-    )
-
-    def generate():
-        history_start = len(history) - 1
-        input_tokens = 0
-        try:
-            while True:
-                tool_results: list[ToolResultBlockParam] = []
-                with client.messages.stream(
-                    model=MODEL,
-                    max_tokens=200,
-                    output_config={"effort": "low"},
-                    system=SYSTEM,
-                    tools=TOOLS,
-                    messages=history,
-                ) as stream:
-                    for event in stream:
-                        if event.type == "content_block_delta":
-                            if event.delta.type == "text_delta":
-                                yield (
-                                    json.dumps(
-                                        {"type": "text", "text": event.delta.text}
-                                    )
-                                    + "\n"
-                                )
-                        elif event.type == "content_block_stop":
-                            block = event.content_block
-                            if block.type == "tool_use":
-                                if block.name == "lookup_order":
-                                    tool_input = block.input
-                                    order_id = tool_input.get("order_id")
-                                    result = lookup_order_content(order_id)
-                                else:
-                                    result = json.dumps(
-                                        {"error": f"Unknown tool: {block.name}"}
-                                    )
-                                tool_results.append(
-                                    {
-                                        "type": "tool_result",
-                                        "tool_use_id": block.id,
-                                        "content": result,
-                                        "is_error": block.name != "lookup_order",
-                                    }
-                                )
-                    message = stream.get_final_message()
-                input_tokens += message.usage.input_tokens
-                history.append({"role": "assistant", "content": message.content})
-                if not tool_results:
-                    break
-                history.append({"role": "user", "content": tool_results})
-            yield (json.dumps({"type": "done", "input_tokens": input_tokens}) + "\n")
-        except APIError:
-            del history[history_start:]  # Roll back the entire failed turn.
-            yield (
-                json.dumps({"type": "error", "message": "Failed to generate reply"})
-                + "\n"
-            )
-
-    return StreamingResponse(generate(), media_type="application/x-ndjson")
+    history.append(message)
+    return StreamingResponse(generate_reply(history), media_type="application/x-ndjson")
 
 
 app.mount("/", StaticFiles(directory="shopassist/static", html=True))
