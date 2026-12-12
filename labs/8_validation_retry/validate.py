@@ -1,7 +1,7 @@
 import json
 
 from anthropic import Anthropic
-from anthropic.types import MessageParam, UserMessageParam
+from anthropic.types import MessageParam
 from dotenv import load_dotenv
 
 load_dotenv()
