@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
@@ -8,7 +9,7 @@ client = Anthropic()
 
 MODEL = "claude-sonnet-5-5"
 
-with open("labs/4_vision/label.png", "rb") as f:
+with open(Path(__file__).with_name("4_label.png"), "rb") as f:
     image_bytes = base64.standard_b64encode(f.read()).decode()
 
 response = client.messages.create(
